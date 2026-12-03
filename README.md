@@ -1,0 +1,65 @@
+# Immersive Pets
+
+Your pet follows you everywhere, but it never seems to notice anything. Immersive Pets changes that. Hit a level and your pet bursts with sparkles. Get a 99 and it throws a confetti party. A big drop makes it gasp, low HP makes it sweat, and when you go AFK it curls up for a nap with little "Zz"s drifting up. Everything is drawn on your client only: nobody else sees it, and nothing changes how the game plays.
+
+Part of the Immersive series, with Immersive Skilling, Immersive Questing, Immersive Diaries, Immersive Drops and Immersive Hitsplats.
+
+![Every reaction](docs/images/reactions.png)
+
+## Which pets?
+
+Your real in-game pet: the follower you got as a drop, from a minigame or a skilling pet. Take it out of your bank and it starts reacting straight away. Pets drawn by other plugins (like Companion Pets) aren't real followers, so the game doesn't tell RuneLite about them and they won't react.
+
+With no pet out, nothing plays. The panel's preview buttons still work: they play over your own head instead, so you can try everything first.
+
+## What your pet does
+
+- **Celebrate:** a real level up (not boosts) gives sparkles, gold stars and "Mining 72!". A **99** gives a confetti fountain, glints and a big "99 Mining!".
+- **Quests, collection log and clues:** a confetti burst with "Quest complete!", "New log slot!" or "Clue #12!".
+- **New pet:** the biggest party of all, with hearts and "New friend!".
+- **Gasp at drops:** "Ooh!", "Wow!" or "WOW!!" with glints and sparks, bigger for bigger drops (100k, 1m and 10m by default).
+- **Worry at low HP:** pale sweat drops and "!?" when your HP falls to 25% or less. Once per scare: it won't worry again until you've healed back up.
+- **Sad and glad:** teardrops and "..." when you die, then hearts and "Welcome back!" once you're on your feet.
+- **Boss cheer:** a little sparkle cheer every few seconds while you fight a boss (combat level 100 or more by default). Kill counts get confetti and "KC 250!", and a new personal best gets a big "New PB!".
+- **Sleep when AFK:** after a minute with no mouse, no keyboard and no movement, "Zz" drifts up slowly. Come back and your pet wakes with a "!".
+- **Snack time:** when you eat or drink, a few crumbs and a little heart, with "Nom!".
+
+## How it works
+
+- **Your pet:** RuneLite tells plugins which NPC is your follower. Effects play around it, from the middle of its body, and words rise over its head, whatever its size.
+- **Levels:** your real levels are read as they change. The first readings after logging in are skipped, so logging in never looks like 23 level ups.
+- **Moments:** quests, collection log slots, clues, kill counts, personal bests and new pets come from the game's own chat lines.
+- **Drops:** each drop is priced with RuneLite's item prices, added up, and compared with your three drop values.
+- **AFK:** RuneLite's own idle timers for the mouse and keyboard, plus whether you've moved or are doing anything.
+
+## Sidebar panel
+
+- **Your pet card:** which pet is out and how it feels (Happy, Worried, Asleep or Sad), or "No pet out".
+- **Session card:** how many times your pet celebrated, gasped, cheered and napped, with a Reset button.
+- **Reactions switches:** turn each reaction on or off right from the panel.
+- **Look:** an Effect size slider (25% to 300%) and a Words switch for the pops.
+- **Preview card:** a button for every reaction. Each plays around your pet (or you), even if that reaction is turned off.
+- **Report bug** and **Suggest:** open a new GitHub issue. Bug reports come with the plugin version filled in.
+
+## Settings
+
+- **Reactions:** Celebrate, Gasp at drops, Worry at low HP, Sad and glad, Boss cheer, Sleep when AFK, Snack time (all on)
+- **Drops:** Good drop from (100,000), Great drop from (1,000,000), Huge drop from (10,000,000); 0 turns a size off
+- **Timing:** Worried at (25%), Fall asleep after (60 seconds), Boss level (100, and 0 turns the cheer off)
+- **Look:** Effect size (100%), Words (on), Show panel (on)
+
+## Fair play
+
+Immersive Pets only reacts to things the game already shows you: your own levels, HP, drops, chat lines and animation, and the combat level of what you're fighting. It never moves, animates or changes your pet, doesn't show anything the game doesn't already tell you, doesn't touch other players or NPCs, and doesn't automate anything. Effects fade in and out smoothly and never flash.
+
+## Support
+
+These plugins are free and always will be. If one has added something to your game and you'd like to say thanks, you can leave a tip on Ko-fi. Prefer crypto? Add me on Discord: `quantumcat9875`. Tips are never expected, and they don't unlock anything.
+
+<a href="https://ko-fi.com/aoceanp"><img src="https://storage.ko-fi.com/cdn/brandasset/v2/support_me_on_kofi_dark.png" alt="Support me on Ko-fi" height="48"></a>
+
+<a href="https://discord.com/users/138443480169971712"><img src="https://img.shields.io/badge/Discord-quantumcat9875-5865F2?style=for-the-badge&logo=discord&logoColor=white" alt="Add me on Discord: quantumcat9875" height="48"></a>
+
+## Feedback
+
+Use the **Report bug** or **Suggest** buttons in the panel, or open an issue on GitHub.
