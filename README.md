@@ -4,8 +4,6 @@ Your pet follows you everywhere, but it never seems to notice anything. Immersiv
 
 Part of the Immersive series, with Immersive Skilling, Immersive Questing, Immersive Diaries, Immersive Drops and Immersive Hitsplats.
 
-![Every reaction](docs/images/reactions.png)
-
 ## Which pets?
 
 Your real in-game pet: the follower you got as a drop, from a minigame or a skilling pet. Take it out of your bank and it starts reacting straight away. Pets drawn by other plugins (like Companion Pets) aren't real followers, so the game doesn't tell RuneLite about them and they won't react.
