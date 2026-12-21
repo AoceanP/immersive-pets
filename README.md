@@ -50,6 +50,21 @@ With no pet out, nothing plays. The panel's preview buttons still work: they pla
 
 Immersive Pets only reacts to things the game already shows you: your own levels, HP, drops, chat lines and animation, and the combat level of what you're fighting. It never moves, animates or changes your pet, doesn't show anything the game doesn't already tell you, doesn't touch other players or NPCs, and doesn't automate anything. Effects fade in and out smoothly and never flash.
 
+## More plugins
+
+All free on the Plugin Hub. Click a name to see it, or search for it in RuneLite's Plugin Hub.
+
+| Plugin | What it does |
+|---|---|
+| [Immersive Skilling](https://runelite.net/plugin-hub/show/immersive-skilling) | Logs pile up, catches fly into a basket, ore bounces out and metal comes out red-hot, across every skill. |
+| [Immersive Drops](https://runelite.net/plugin-hub/show/immersive-drops) | A celebration around you for valuable drops, pets and new collection log slots. |
+| [Immersive World](https://runelite.net/plugin-hub/show/immersive-world) | The ground reacts to you, rain changes by region, and the world comes alive. |
+| [Immersive Diaries](https://runelite.net/plugin-hub/show/immersive-diaries) | A burst in each region's style when you finish an Achievement Diary task or tier. |
+| [Immersive Questing](https://runelite.net/plugin-hub/show/immersive-questing) | A golden ceremony when you finish a quest, with your rewards floating down to you. |
+| [Immersive Hitsplats](https://runelite.net/plugin-hub/show/immersive-hitsplats) | Poison bubbles, burn embers and max hit sparks around hitsplats, plus +HP and +Prayer pops. |
+| [Combat & XP Tracker](https://runelite.net/plugin-hub/show/combat-xp-tracker) | Your whole combat session in one panel: kills, loot, profit, luck and Slayer. |
+| [Grindset](https://runelite.net/plugin-hub/show/grindset) | XP/hr, profit per hour and time to level for every skilling method you grind. |
+
 ## Support
 
 These plugins are free and always will be. If one has added something to your game and you'd like to say thanks, you can leave a tip on Ko-fi. Prefer crypto? Add me on Discord: `quantumcat9875`. Tips are never expected, and they don't unlock anything.
