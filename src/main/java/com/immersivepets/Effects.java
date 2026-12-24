@@ -24,6 +24,8 @@
  */
 package com.immersivepets;
 
+import com.immersivepets.kit.core.Checks;
+
 /**
  * WHAT: The recipe for every reaction: which particles it throws, how many, and in what colour.
  * FUNCTION: It has three parts:

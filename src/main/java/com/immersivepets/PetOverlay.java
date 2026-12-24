@@ -24,6 +24,8 @@
  */
 package com.immersivepets;
 
+import com.immersivepets.kit.core.Checks;
+import com.immersivepets.kit.core.Motion;
 import java.awt.AlphaComposite;
 import java.awt.BasicStroke;
 import java.awt.Color;
@@ -32,6 +34,7 @@ import java.awt.Dimension;
 import java.awt.Graphics2D;
 import java.awt.Paint;
 import java.awt.RadialGradientPaint;
+import java.awt.Rectangle;
 import java.awt.RenderingHints;
 import java.awt.Stroke;
 import java.awt.geom.AffineTransform;
@@ -46,10 +49,15 @@ import java.util.Iterator;
 import java.util.List;
 import java.util.Set;
 import javax.inject.Inject;
+import net.runelite.api.Actor;
 import net.runelite.api.Client;
 import net.runelite.api.Perspective;
 import net.runelite.api.Point;
+import net.runelite.api.WorldEntity;
+import net.runelite.api.WorldView;
 import net.runelite.api.coords.LocalPoint;
+import net.runelite.client.game.ItemManager;
+import net.runelite.client.game.SpriteManager;
 import net.runelite.client.ui.FontManager;
 import net.runelite.client.ui.overlay.Overlay;
 import net.runelite.client.ui.overlay.OverlayLayer;
@@ -98,6 +106,8 @@ class PetOverlay extends Overlay
 	static final long PARTICLE_SEED = 11;
 	/** No worldview chosen yet. */
 	static final int NO_VIEW = -1;
+	/** How far apart boatTurn()'s two spots are, in local units: 8 tiles. */
+	static final int TURN_REACH = 1024;
 	/** Particles fade in over this first part of their life, and start fading out at this point. */
 	static final double FADE_IN = 0.08;
 	static final double FADE_OUT_FROM = 0.66;
@@ -271,21 +281,27 @@ class PetOverlay extends Overlay
 	private int plane;
 	private int view = NO_VIEW;
 	private long lastNanos;
+	/** The HD look. */
+	private final HdShow show;
+	/** Whether the HD look plays over you: a preview while no pet is out. */
+	private boolean overYou;
 
 	/**
 	 * WHAT: Sets the overlay up to draw over the world.
 	 * FUNCTION: OverlayPosition.DYNAMIC and OverlayLayer.ABOVE_SCENE draw it over the game world, and PRIORITY_LOW
 	 * keeps it under RuneLite's more important overlays.
 	 * WHY: The effects belong in the world, on top of the game but out of the way of other overlays.
-	 * PRE: Made by RuneLite's injector when the plugin starts.
+	 * PRE: Made by RuneLite's injector when the plugin starts. The HD look gets its small pictures from the managers.
 	 * POST: The overlay is ready; it draws once the plugin adds it to the overlay manager.
 	 * RETURN: Nothing (a constructor).
 	 * THROWS: Nothing.
 	 */
 	@Inject
-	PetOverlay(Client client)
+	PetOverlay(Client client, ItemManager itemManager, SpriteManager spriteManager)
 	{
 		this.client = client;
+		show = new HdShow(this::projectSpot, client, new Pictures(item -> itemManager.getImage(item),
+			sprite -> spriteManager.getSprite(sprite, 0)));
 		setPosition(OverlayPosition.DYNAMIC);
 		setLayer(OverlayLayer.ABOVE_SCENE);
 		setPriority(Overlay.PRIORITY_LOW);
@@ -303,6 +319,109 @@ class PetOverlay extends Overlay
 	Particles getParticles()
 	{
 		return particles;
+	}
+
+	/**
+	 * WHAT: The HD look.
+	 * FUNCTION: Returns the show.
+	 * WHY: The plugin tidies it up when it's turned off, and tests look inside it.
+	 * PRE: None.
+	 * POST: Nothing changes.
+	 * RETURN: the show
+	 * THROWS: Nothing.
+	 */
+	HdShow getShow()
+	{
+		return show;
+	}
+
+	/**
+	 * WHAT: Plays a reaction in the HD look.
+	 * FUNCTION: It puts the show on the anchor's spot, floor and worldview, measures the anchor if nothing else is
+	 * showing, passes on your settings, and lets HdShow play it. A preview of Sleep shows a whole nap.
+	 * WHY: The show is built round your pet, so it has to know where your pet is and how big it is first.
+	 * PRE: Client thread. anchor is your pet, or you for a preview without one. size is the Effect size, 1 for 100%.
+	 * POST: The reaction plays, or waits for its turn.
+	 * RETURN: Nothing.
+	 * THROWS: NullPointerException if anchor or moment is null; IllegalArgumentException if size isn't above 0.
+	 */
+	void play(Actor anchor, Moment moment, double size, boolean words, boolean preview)
+	{
+		Checks.notNull(anchor, "anchor");
+		overYou = anchor == client.getLocalPlayer();
+		if (!follow(anchor))
+		{
+			show.clear();
+			setView(viewOf(anchor), floorOf(anchor));
+			follow(anchor);
+		}
+		if (show.isQuiet())
+		{
+			show.measurePet(anchor.getLogicalHeight(), anchor.getModel());
+		}
+		show.setCamera(cameraAngle());
+		show.setLook(size, words);
+		if (preview && moment.reaction == Pets.Reaction.SLEEP)
+		{
+			show.nap();
+			return;
+		}
+		show.play(moment);
+	}
+
+	/**
+	 * WHAT: Moves the HD look to where its pet is now.
+	 * FUNCTION: If the pet is still on the show's worldview and floor, the show gets its spot.
+	 * WHY: The effects follow your pet while it walks. On another floor or boat they'd be in the wrong place.
+	 * PRE: Client thread.
+	 * POST: The show has moved, unless the pet went to another worldview or floor.
+	 * RETURN: false if it did
+	 * THROWS: Nothing.
+	 */
+	private boolean follow(Actor anchor)
+	{
+		LocalPoint at = anchor.getLocalLocation();
+		if (at == null)
+		{
+			return true;
+		}
+		if (viewOf(anchor) != view || floorOf(anchor) != plane)
+		{
+			return false;
+		}
+		show.setView(view, plane);
+		show.movePet(at.getX(), at.getY());
+		return true;
+	}
+
+	/**
+	 * WHAT: The id of the worldview someone is on.
+	 * FUNCTION: Their own worldview's id, or the main world's if they have none.
+	 * WHY: Boats have worldviews of their own.
+	 * PRE: Client thread.
+	 * POST: Nothing changes.
+	 * RETURN: the id
+	 * THROWS: Nothing.
+	 */
+	private static int viewOf(Actor anchor)
+	{
+		WorldView here = anchor.getWorldView();
+		return here == null ? WorldView.TOPLEVEL : here.getId();
+	}
+
+	/**
+	 * WHAT: The floor someone is on.
+	 * FUNCTION: Their worldview's plane, or the last known one if they have none.
+	 * WHY: Effects are drawn at the height of that floor.
+	 * PRE: Client thread.
+	 * POST: Nothing changes.
+	 * RETURN: the floor, 0 to 3
+	 * THROWS: Nothing.
+	 */
+	private int floorOf(Actor anchor)
+	{
+		WorldView here = anchor.getWorldView();
+		return here == null ? plane : here.getPlane();
 	}
 
 	/**
@@ -373,7 +492,7 @@ class PetOverlay extends Overlay
 
 	/**
 	 * WHAT: Removes everything drawn.
-	 * FUNCTION: It empties the particles and the pops.
+	 * FUNCTION: It empties the particles, the pops and the HD look.
 	 * WHY: Logging out, hopping worlds or a new map means none of it is in the right place any more.
 	 * PRE: Client thread.
 	 * POST: Nothing is drawn until new reactions play.
@@ -384,14 +503,17 @@ class PetOverlay extends Overlay
 	{
 		particles.clear();
 		pops.clear();
+		show.clear();
 	}
 
 	/**
 	 * WHAT: Draws one frame of effects.
 	 * FUNCTION: In order:
 	 * 1. dt is the time since the last frame, from System.nanoTime(), and particles.update(dt) moves everything on.
-	 * 2. With no particles and no pops, it returns straight away.
-	 * 3. It draws every particle, then every pop that's still young enough, removing finished ones.
+	 * 2. moveShow() does the same for the HD look.
+	 * 3. With nothing to draw, it returns straight away.
+	 * 4. It draws every particle, then every pop that's still young enough, removing finished ones.
+	 * 5. It draws the HD look: its lights, then its words.
 	 * Each piece is drawn through guardedDraw(), so one that fails is skipped and the rest still show.
 	 * WHY: RuneLite calls this every frame. Moving things by real time keeps the motion smooth at any frame rate.
 	 * PRE: Client thread. g is the game's graphics.
@@ -407,7 +529,9 @@ class PetOverlay extends Overlay
 		lastNanos = nanos;
 		// Guarded like the drawing below, so a bad frame time costs one frame, never the overlay.
 		guardedDraw(g, () -> particles.update(dt));
-		if (particles.getLive().isEmpty() && pops.isEmpty())
+		moveShow(dt);
+		boolean quiet = show.isQuiet();
+		if (particles.getLive().isEmpty() && pops.isEmpty() && quiet)
 		{
 			return null;
 		}
@@ -429,7 +553,119 @@ class PetOverlay extends Overlay
 			}
 			guardedDraw(g, () -> drawPop(g, pop, age));
 		}
+		if (!quiet)
+		{
+			guardedDraw(g, () -> show.drawLight(g));
+			guardedDraw(g, () -> show.drawWords(g, FontManager.getRunescapeBoldFont(), gameArea()));
+		}
 		return null;
+	}
+
+	/**
+	 * WHAT: Moves the HD look on by one frame.
+	 * FUNCTION: While something shows, it follows your pet (or you) and the camera, then moves the show on. If your
+	 * pet went to another floor or boat, or anything fails, the show is cleared. A pet that was picked up leaves what
+	 * was showing where it was, and nothing that was still waiting plays.
+	 * WHY: The show has to stay round your pet, and one that fails mustn't fail again on every frame.
+	 * PRE: Client thread. dt is the time since the last frame, in seconds.
+	 * POST: The show is one frame further, or gone.
+	 * RETURN: Nothing.
+	 * THROWS: Nothing; RuntimeExceptions are caught.
+	 */
+	private void moveShow(double dt)
+	{
+		if (show.isQuiet())
+		{
+			return;
+		}
+		try
+		{
+			Actor anchor = overYou ? client.getLocalPlayer() : client.getFollower();
+			if (anchor == null)
+			{
+				show.forgetWaiting();
+			}
+			else if (!follow(anchor))
+			{
+				show.clear();
+				return;
+			}
+			show.setCamera(cameraAngle());
+			show.update(dt);
+		}
+		catch (RuntimeException e)
+		{
+			LOG.debug("Stopped the HD look after an error", e);
+			show.clear();
+		}
+	}
+
+	/**
+	 * WHAT: How far round the camera is, as seen from the ground your pet stands on.
+	 * FUNCTION: The camera's turn, less the turn of the boat if your pet is on one.
+	 * WHY: On a turned boat, "to the right on your screen" is another way along the deck.
+	 * PRE: Client thread.
+	 * POST: Nothing changes.
+	 * RETURN: the angle in radians
+	 * THROWS: Nothing.
+	 */
+	double cameraAngle()
+	{
+		return client.getCameraYaw() * Perspective.UNIT14 - boatTurn();
+	}
+
+	/**
+	 * WHAT: How far your pet's boat is turned.
+	 * FUNCTION: It takes two spots on the deck, one TURN_REACH east of the other, and measures their direction out in
+	 * the main world.
+	 * WHY: The game gives a boat's spots, not its turn in radians.
+	 * PRE: Client thread.
+	 * POST: Nothing changes.
+	 * RETURN: the turn in radians, or 0 on land
+	 * THROWS: Nothing.
+	 */
+	private double boatTurn()
+	{
+		if (view == WorldView.TOPLEVEL || view == NO_VIEW)
+		{
+			return 0;
+		}
+		WorldEntity boat = client.getTopLevelWorldView().worldEntities().byIndex(view);
+		if (boat == null)
+		{
+			return 0;
+		}
+		return turnBetween(boat.transformToMainWorld(new LocalPoint(0, 0, view)),
+			boat.transformToMainWorld(new LocalPoint(TURN_REACH, 0, view)));
+	}
+
+	/**
+	 * WHAT: The direction from one spot to another.
+	 * FUNCTION: Math.atan2() of the distance north and the distance east.
+	 * WHY: boatTurn() needs it, and on its own it can be tested without a boat.
+	 * PRE: Either may be null.
+	 * POST: Nothing changes.
+	 * RETURN: the angle in radians, or 0 if a spot is missing
+	 * THROWS: Nothing.
+	 */
+	static double turnBetween(LocalPoint from, LocalPoint to)
+	{
+		return from == null || to == null ? 0 : Math.atan2(to.getY() - from.getY(), to.getX() - from.getX());
+	}
+
+	/**
+	 * WHAT: The part of the window that shows the game world.
+	 * FUNCTION: The viewport's place and size.
+	 * WHY: Words are kept inside it, so none are cut off.
+	 * PRE: Client thread.
+	 * POST: Nothing changes.
+	 * RETURN: the area in pixels
+	 * THROWS: Nothing.
+	 */
+	private Rectangle gameArea()
+	{
+		return new Rectangle(client.getViewportXOffset(), client.getViewportYOffset(), client.getViewportWidth(),
+			client.getViewportHeight());
 	}
 
 	/**
@@ -479,6 +715,33 @@ class PetOverlay extends Overlay
 	{
 		LocalPoint lp = new LocalPoint((int) x, (int) y, view);
 		return Perspective.localToCanvas(client, lp, plane, (int) z);
+	}
+
+	/**
+	 * WHAT: Turns a spot in the world into a spot on your screen, for the HD look.
+	 * FUNCTION: project(), as a Point2D. A spot that isn't a real number, or that the game can't place, gives null.
+	 * WHY: The HD look measures its sizes by projecting many spots, and one bad spot mustn't stop the rest.
+	 * PRE: Client thread. x, y and z are local units; z is the height above the ground.
+	 * POST: Nothing changes.
+	 * RETURN: the spot in pixels, or null if it isn't in view
+	 * THROWS: Nothing; RuntimeExceptions are caught.
+	 */
+	private Point2D projectSpot(double x, double y, double z)
+	{
+		if (!Double.isFinite(x + y + z))
+		{
+			return null;
+		}
+		try
+		{
+			Point at = project(x, y, z);
+			return at == null ? null : new Point2D.Double(at.getX(), at.getY());
+		}
+		catch (RuntimeException e)
+		{
+			LOG.debug("Could not place a spot on screen", e);
+			return null;
+		}
 	}
 
 	/**

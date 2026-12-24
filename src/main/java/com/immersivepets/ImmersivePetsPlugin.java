@@ -25,6 +25,7 @@
 package com.immersivepets;
 
 import com.google.inject.Provides;
+import com.immersivepets.kit.core.Checks;
 import java.awt.image.BufferedImage;
 import java.util.Arrays;
 import java.util.Objects;
@@ -35,6 +36,8 @@ import net.runelite.api.ChatMessageType;
 import net.runelite.api.Client;
 import net.runelite.api.Constants;
 import net.runelite.api.GameState;
+import net.runelite.api.ItemComposition;
+import net.runelite.api.ItemContainer;
 import net.runelite.api.NPC;
 import net.runelite.api.Player;
 import net.runelite.api.Skill;
@@ -46,7 +49,10 @@ import net.runelite.api.events.AnimationChanged;
 import net.runelite.api.events.ChatMessage;
 import net.runelite.api.events.GameStateChanged;
 import net.runelite.api.events.GameTick;
+import net.runelite.api.events.ItemContainerChanged;
 import net.runelite.api.events.StatChanged;
+import net.runelite.api.gameval.InventoryID;
+import net.runelite.api.gameval.ItemID;
 import net.runelite.client.callback.ClientThread;
 import net.runelite.client.config.ConfigManager;
 import net.runelite.client.eventbus.Subscribe;
@@ -92,7 +98,7 @@ public class ImmersivePetsPlugin extends Plugin
 	private static final Logger LOG = LoggerFactory.getLogger(ImmersivePetsPlugin.class);
 
 	/** This release, for bug reports. A test keeps it equal to runelite-plugin.properties. */
-	static final String PLUGIN_VERSION = "1.0.0";
+	static final String PLUGIN_VERSION = "1.1.0";
 	/** The size of the blank sidebar icon used if the real one can't be loaded. */
 	static final int FALLBACK_ICON_PIXELS = 16;
 	/** Where the sidebar button sits among the others; higher goes lower down. */
@@ -126,6 +132,9 @@ public class ImmersivePetsPlugin extends Plugin
 	static final int RESPAWN_TICKS = 2;
 	/** No tick yet: a "last time" that's long ago, but far enough from the edge that subtracting can't overflow. */
 	static final int NEVER = Integer.MIN_VALUE / 2;
+	/** The previews' kill count, and how many skills are 99 in the preview of a 99. */
+	static final int PREVIEW_KILLS = 250;
+	static final int PREVIEW_MAXED_SKILLS = 2;
 
 	@Inject
 	private Client client;
@@ -168,6 +177,9 @@ public class ImmersivePetsPlugin extends Plugin
 	private int lastSnore = NEVER;
 	private int lastCheer = NEVER;
 	private int lastSnack = NEVER;
+	/** Knows what you just ate, and whether the HD look still has to show it this tick. */
+	private final FoodWatch food = new FoodWatch(this::isFood);
+	private boolean snackDue;
 	// The pet and mood the panel shows, so it's only updated when one changes.
 	private String shownPet;
 	private String shownMood;
@@ -267,9 +279,10 @@ public class ImmersivePetsPlugin extends Plugin
 	/**
 	 * WHAT: Starts the plugin.
 	 * FUNCTION: In order:
-	 * 1. clears and adds the overlay;
+	 * 1. adds the overlay;
 	 * 2. builds the sidebar panel and its NavigationButton, shown if config.showPanel() is on;
-	 * 3. starts fresh with resetState(), then lets the first readings settle like a fresh login.
+	 * 3. starts fresh with resetState(), then lets the first readings settle like a fresh login and looks at the food
+	 *    you already have.
 	 * WHY: RuneLite calls this when the plugin is turned on.
 	 * PRE: Called by RuneLite.
 	 * POST: The plugin is listening to game events.
@@ -279,7 +292,6 @@ public class ImmersivePetsPlugin extends Plugin
 	@Override
 	protected void startUp()
 	{
-		overlay.clear();
 		overlayManager.add(overlay);
 		panel = new PetPanel(this, config, configManager);
 		navButton = NavigationButton.builder()
@@ -294,13 +306,21 @@ public class ImmersivePetsPlugin extends Plugin
 		}
 		resetState();
 		// Turned on while already logged in: let the first readings settle like a fresh login.
-		onClientThread("startUp", () -> settledFrom = client.getTickCount() + SETTLE_TICKS);
+		onClientThread("startUp", () ->
+		{
+			settledFrom = client.getTickCount() + SETTLE_TICKS;
+			ItemContainer pack = client.getItemContainer(InventoryID.INV);
+			if (pack != null)
+			{
+				food.look(pack.getItems());
+			}
+		});
 	}
 
 	/**
 	 * WHAT: Stops the plugin and removes everything it made.
-	 * FUNCTION: It removes the overlay and the sidebar button, then clears the overlay on the client
-	 * thread with onClientThread().
+	 * FUNCTION: It removes the overlay and the sidebar button, then clears the overlay and the HD
+	 * look's models on the client thread with onClientThread().
 	 * WHY: Turning the plugin off must leave nothing behind.
 	 * PRE: Called by RuneLite.
 	 * POST: Nothing the plugin made is left showing.
@@ -315,7 +335,11 @@ public class ImmersivePetsPlugin extends Plugin
 		{
 			clientToolbar.removeNavigation(navButton);
 		}
-		onClientThread("shutDown", () -> overlay.clear());
+		onClientThread("shutDown", () ->
+		{
+			overlay.clear();
+			overlay.getShow().shutDown();
+		});
 	}
 
 	/**
@@ -339,6 +363,8 @@ public class ImmersivePetsPlugin extends Plugin
 		lastSnore = NEVER;
 		lastCheer = NEVER;
 		lastSnack = NEVER;
+		food.clear();
+		snackDue = false;
 	}
 
 	/**
@@ -416,13 +442,31 @@ public class ImmersivePetsPlugin extends Plugin
 			}
 			if (kind == Pets.LevelUp.MAX)
 			{
-				react(Pets.Reaction.MAX_LEVEL, Pets.MAX_LEVEL + " " + skill.getName() + "!", 1);
+				react(new Moment(Pets.Reaction.MAX_LEVEL, Pets.MAX_LEVEL + " " + skill.getName() + "!")
+					.cape(SkillCape.of(skill), maxedSkills()), 1, false);
 			}
 			else
 			{
 				react(Pets.Reaction.LEVEL_UP, skill.getName() + " " + level + "!", 1);
 			}
 		});
+	}
+
+	/**
+	 * WHAT: How many of your skills are 99.
+	 * FUNCTION: Counts the skills whose real level is Pets.MAX_LEVEL, as remembered or as the game has it now.
+	 * WHY: With more than one, a skill cape is trimmed. The remembered levels alone aren't enough: they only hold the
+	 * skills you trained since the plugin was turned on.
+	 * PRE: Client thread.
+	 * POST: Nothing changes.
+	 * RETURN: the number of skills
+	 * THROWS: Nothing.
+	 */
+	int maxedSkills()
+	{
+		return (int) Arrays.stream(Skill.values())
+			.filter(skill -> Math.max(levels[skill.ordinal()], client.getRealSkillLevel(skill)) >= Pets.MAX_LEVEL)
+			.count();
 	}
 
 	/**
@@ -459,7 +503,7 @@ public class ImmersivePetsPlugin extends Plugin
 			int kills = Pets.killCount(line);
 			if (kills > 0)
 			{
-				react(Pets.Reaction.KILL_COUNT, "KC " + kills + "!", 1);
+				react(new Moment(Pets.Reaction.KILL_COUNT, "KC " + kills + "!").count(kills), 1, false);
 			}
 		});
 	}
@@ -493,7 +537,7 @@ public class ImmersivePetsPlugin extends Plugin
 		int clues = Pets.clueCount(line);
 		if (clues > 0)
 		{
-			react(Pets.Reaction.CLUE, "Clue #" + clues + "!", 1);
+			react(new Moment(Pets.Reaction.CLUE, "Clue #" + clues + "!").item(Pets.clueCasket(line)), 1, false);
 			return true;
 		}
 		return false;
@@ -502,7 +546,8 @@ public class ImmersivePetsPlugin extends Plugin
 	/**
 	 * WHAT: Makes your pet gasp at a valuable drop.
 	 * FUNCTION: In order:
-	 * 1. Each stack is priced with itemManager.getItemPrice() times its quantity, and the stacks are added up.
+	 * 1. Each stack is priced with itemManager.getItemPrice() times its quantity, and the stacks are added up. The
+	 *    stack worth the most is the one your pet thinks of in the HD look.
 	 * 2. Pets.lootTier() finds the tier from your three drop values. A negative value (only possible by editing the
 	 *    settings file) counts as 0, which turns that size off, like the other settings that are made safe first.
 	 * 3. Anything above NONE is counted for the session and plays a gasp with that tier's strength and words.
@@ -522,9 +567,17 @@ public class ImmersivePetsPlugin extends Plugin
 				return;
 			}
 			long value = 0;
+			long most = -1;
+			int best = 0;
 			for (ItemStack stack : event.getItems())
 			{
-				value += (long) itemManager.getItemPrice(stack.getId()) * stack.getQuantity();
+				long worth = (long) itemManager.getItemPrice(stack.getId()) * stack.getQuantity();
+				value += worth;
+				if (worth > most)
+				{
+					most = worth;
+					best = stack.getId();
+				}
 			}
 			Pets.Tier tier = Pets.lootTier(value, Math.max(0, config.goodValue()), Math.max(0, config.greatValue()),
 				Math.max(0, config.hugeValue()));
@@ -534,7 +587,7 @@ public class ImmersivePetsPlugin extends Plugin
 			}
 			gasped++;
 			pushSession();
-			react(Pets.Reaction.GASP, tier.text, tier.strength);
+			react(new Moment(Pets.Reaction.GASP, tier.text).tier(tier).item(best), tier.strength, false);
 		});
 	}
 
@@ -569,7 +622,8 @@ public class ImmersivePetsPlugin extends Plugin
 	/**
 	 * WHAT: Gives your pet a snack when you eat or drink.
 	 * FUNCTION: Only your own animation counts, and only the eating animation (Pets.EATING_ANIMATION). A snack can't
-	 * start again within SNACK_TICKS of the last, so a quick combo meal is one snack, not three.
+	 * start again within SNACK_TICKS of the last, so a quick combo meal is one snack, not three. The HD look waits
+	 * for the end of the tick, when it's known what you ate; snackCheck() plays it then.
 	 * WHY: It wants some too.
 	 * PRE: Client thread.
 	 * POST: A reaction may play.
@@ -591,17 +645,79 @@ public class ImmersivePetsPlugin extends Plugin
 			if (now - lastSnack >= SNACK_TICKS)
 			{
 				lastSnack = now;
+				if (config.hdLook())
+				{
+					snackDue = true;
+					return;
+				}
 				react(Pets.Reaction.SNACK, "Nom!", 1);
 			}
 		});
 	}
 
 	/**
+	 * WHAT: Keeps an eye on your inventory.
+	 * FUNCTION: Each change to it goes to FoodWatch, which notices the food or drink that went.
+	 * WHY: In the HD look your pet eats what you ate. The game says that you ate, but not what.
+	 * PRE: Client thread.
+	 * POST: The food you just had is known until the end of the tick.
+	 * RETURN: Nothing.
+	 * THROWS: Nothing; anything unexpected is caught and logged by safely().
+	 */
+	@Subscribe
+	public void onItemContainerChanged(ItemContainerChanged event)
+	{
+		safely("onItemContainerChanged", () ->
+		{
+			if (event.getContainerId() == InventoryID.INV)
+			{
+				food.look(event.getItemContainer().getItems());
+			}
+		});
+	}
+
+	/**
+	 * WHAT: Whether an item can be eaten or drunk.
+	 * FUNCTION: Looks for "Eat" or "Drink" in the options it has in your inventory.
+	 * WHY: Anything else that leaves your inventory isn't a meal.
+	 * PRE: Client thread.
+	 * POST: Nothing changes.
+	 * RETURN: true for food and drink
+	 * THROWS: Nothing.
+	 */
+	private boolean isFood(int itemId)
+	{
+		ItemComposition item = itemManager.getItemComposition(itemId);
+		String[] options = item.getInventoryActions();
+		return options != null && (Arrays.asList(options).contains("Eat") || Arrays.asList(options).contains("Drink"));
+	}
+
+	/**
+	 * WHAT: Plays the HD look's snack at the end of the tick you ate in.
+	 * FUNCTION: FoodWatch says what you ate; without an answer your pet still gets its crumbs.
+	 * WHY: The eating animation can arrive before the inventory change, so it has to wait for both.
+	 * PRE: Client thread, once a tick.
+	 * POST: The snack played if one was due, and FoodWatch starts the next tick fresh.
+	 * RETURN: Nothing.
+	 * THROWS: Nothing.
+	 */
+	private void snackCheck()
+	{
+		int eaten = food.take();
+		if (snackDue)
+		{
+			snackDue = false;
+			react(new Moment(Pets.Reaction.SNACK, "Nom!").item(eaten), 1, false);
+		}
+	}
+
+	/**
 	 * WHAT: The once-a-tick checks: your pet's status, being glad you're back, worry, boss cheers and sleep.
 	 * FUNCTION: In order:
 	 * 1. showStatus() tells the panel which pet is out and how it feels.
-	 * 2. Nothing else happens until stats have settled, or while you're not in the world.
-	 * 3. gladCheck(), worryCheck(), cheerCheck() and sleepCheck() each look at one thing.
+	 * 2. snackCheck() shares what you just ate, if you did.
+	 * 3. Nothing else happens until stats have settled, or while you're not in the world.
+	 * 4. gladCheck(), worryCheck(), cheerCheck() and sleepCheck() each look at one thing.
 	 * WHY: Some moments have no event of their own; they can only be noticed by looking each tick.
 	 * PRE: Client thread.
 	 * POST: Reactions may play; the panel shows the current pet and mood.
@@ -614,6 +730,7 @@ public class ImmersivePetsPlugin extends Plugin
 		safely("onGameTick", () ->
 		{
 			showStatus();
+			snackCheck();
 			Player me = client.getLocalPlayer();
 			if (!settled() || me == null)
 			{
@@ -845,7 +962,8 @@ public class ImmersivePetsPlugin extends Plugin
 	/**
 	 * WHAT: Keeps the panel and sidebar button in step with the settings.
 	 * FUNCTION: Only this plugin's settings count. The panel's switches and slider are refreshed on the Swing thread.
-	 * If Show panel changed, the sidebar button is added or removed.
+	 * If Show panel changed, the sidebar button is added or removed. If HD look changed, whatever is showing is
+	 * cleared, so the two looks never mix.
 	 * WHY: Settings can be changed in RuneLite's own settings panel too, and both should agree straight away.
 	 * PRE: Any thread.
 	 * POST: The panel and sidebar match the settings.
@@ -866,6 +984,10 @@ public class ImmersivePetsPlugin extends Plugin
 			{
 				SwingUtilities.invokeLater(() -> safely("panel refresh", shown::refresh));
 			}
+			if ("hdLook".equals(event.getKey()))
+			{
+				onClientThread("hdLook", () -> overlay.clear());
+			}
 			if (!"showPanel".equals(event.getKey()) || navButton == null)
 			{
 				return;
@@ -883,9 +1005,9 @@ public class ImmersivePetsPlugin extends Plugin
 
 	/**
 	 * WHAT: Plays a reaction, for the panel's preview buttons.
-	 * FUNCTION: onClientThread() hops to the client thread. If you're logged in, the reaction plays with sample
-	 * words from previewWords() (a drop plays as a Great one). It plays even if that reaction is switched off, so
-	 * you can see it first. With no pet out, it plays over your own head instead, so the button never seems broken.
+	 * FUNCTION: onClientThread() hops to the client thread. If you're logged in, the reaction plays with the sample
+	 * from previewMoment() (a drop plays as a Great one). It plays even if that reaction is switched off, so you can
+	 * see it first. With no pet out, it plays over your own head instead, so the button never seems broken.
 	 * WHY: So you can see every reaction without waiting for a 99 or a death.
 	 * PRE: Any thread.
 	 * POST: The reaction plays when you're logged in.
@@ -899,9 +1021,38 @@ public class ImmersivePetsPlugin extends Plugin
 		{
 			if (client.getGameState() == GameState.LOGGED_IN)
 			{
-				react(reaction, previewWords(reaction), Pets.Tier.GREAT.strength, true);
+				react(previewMoment(reaction), Pets.Tier.GREAT.strength, true);
 			}
 		});
+	}
+
+	/**
+	 * WHAT: A sample of a reaction, for its preview.
+	 * FUNCTION: previewWords(), with a sample cape, casket, drop, food or kill count where the HD look shows one.
+	 * WHY: A preview should look like the real thing.
+	 * PRE: None.
+	 * POST: Nothing changes.
+	 * RETURN: the sample
+	 * THROWS: NullPointerException if reaction is null.
+	 */
+	static Moment previewMoment(Pets.Reaction reaction)
+	{
+		Moment moment = new Moment(reaction, previewWords(reaction));
+		switch (reaction)
+		{
+			case MAX_LEVEL:
+				return moment.cape(SkillCape.MINING, PREVIEW_MAXED_SKILLS);
+			case CLUE:
+				return moment.item(ItemID.TRAIL_REWARD_CASKET_MASTER);
+			case GASP:
+				return moment.item(ItemID.ABYSSAL_WHIP);
+			case KILL_COUNT:
+				return moment.count(PREVIEW_KILLS);
+			case SNACK:
+				return moment.item(ItemID.SHARK);
+			default:
+				return moment;
+		}
 	}
 
 	/**
@@ -939,7 +1090,7 @@ public class ImmersivePetsPlugin extends Plugin
 			case GLAD:
 				return "Welcome back!";
 			case KILL_COUNT:
-				return "KC 250!";
+				return "KC " + PREVIEW_KILLS + "!";
 			case PERSONAL_BEST:
 				return "New PB!";
 			case SLEEP:
@@ -970,7 +1121,7 @@ public class ImmersivePetsPlugin extends Plugin
 
 	/**
 	 * WHAT: Plays a live reaction around your pet.
-	 * FUNCTION: The real-game version of the four-argument react(): it never falls back to your own head.
+	 * FUNCTION: A shorter way to react to a moment that is only words: it never falls back to your own head.
 	 * WHY: Live reactions only make sense with a pet out.
 	 * PRE: Client thread. strength is how strong (1 is normal; drops pass their tier's strength).
 	 * POST: The reaction plays if a pet is out.
@@ -979,7 +1130,7 @@ public class ImmersivePetsPlugin extends Plugin
 	 */
 	private void react(Pets.Reaction reaction, String words, double strength)
 	{
-		react(reaction, words, strength, false);
+		react(new Moment(reaction, words), strength, false);
 	}
 
 	/**
@@ -987,20 +1138,22 @@ public class ImmersivePetsPlugin extends Plugin
 	 * FUNCTION: In order:
 	 * 1. It finds your pet (or, for a preview with no pet out, you), and stops if there's no one or no spot.
 	 * 2. A live celebration is counted for the session.
-	 * 3. The overlay is pointed at the pet's worldview and floor.
-	 * 4. Effects.play() throws the particles, scaled by the Effect size and strength, from the middle of the pet.
-	 * 5. With Words on and some words to show, a pop rises over its head in the reaction's colour. A Huge drop's
+	 * 3. In the HD look, PetOverlay.play() does the rest. The next steps are the original look.
+	 * 4. The overlay is pointed at the pet's worldview and floor.
+	 * 5. Effects.play() throws the particles, scaled by the Effect size and strength, from the middle of the pet.
+	 * 6. With Words on and some words to show, a pop rises over its head in the reaction's colour. A Huge drop's
 	 *    gasp pops BIG, the rest use Effects.popStyle().
 	 * WHY: Live reactions and previews both come through here, so they always look the same.
 	 * PRE: Client thread. strength is how strong (1 is normal).
 	 * POST: The reaction plays, unless there's no one to play it on.
 	 * RETURN: Nothing.
-	 * THROWS: NullPointerException if reaction is null; IllegalArgumentException if strength isn't above 0.
+	 * THROWS: NullPointerException if moment is null; IllegalArgumentException if strength isn't above 0.
 	 */
-	private void react(Pets.Reaction reaction, String words, double strength, boolean preview)
+	private void react(Moment moment, double strength, boolean preview)
 	{
-		Checks.notNull(reaction, "reaction");
+		Checks.notNull(moment, "moment");
 		Checks.above(strength, 0, "strength");
+		Pets.Reaction reaction = moment.reaction;
 		Actor anchor = client.getFollower();
 		if (anchor == null && preview)
 		{
@@ -1016,17 +1169,22 @@ public class ImmersivePetsPlugin extends Plugin
 			celebrated++;
 			pushSession();
 		}
+		if (config.hdLook())
+		{
+			overlay.play(anchor, moment, effectSize(), config.words(), preview);
+			return;
+		}
 		WorldView wv = viewOf(anchor);
 		overlay.setView(wv.getId(), wv.getPlane());
 		Effects.play(overlay.getParticles(), reaction, at.getX(), at.getY(), bodyHeight(anchor),
 			effectSize() * strength);
-		if (words == null || !config.words())
+		if (moment.words == null || !config.words())
 		{
 			return;
 		}
 		boolean hugeGasp = reaction == Pets.Reaction.GASP && strength >= Pets.Tier.HUGE.strength;
 		PetOverlay.PopStyle style = hugeGasp ? PetOverlay.PopStyle.BIG : Effects.popStyle(reaction);
-		overlay.addPop(new PetOverlay.Pop(words, colourOf(reaction), at.getX(), at.getY(), popHeight(anchor),
+		overlay.addPop(new PetOverlay.Pop(moment.words, colourOf(reaction), at.getX(), at.getY(), popHeight(anchor),
 			seconds(), style));
 	}
 

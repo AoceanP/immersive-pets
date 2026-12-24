@@ -24,6 +24,7 @@
  */
 package com.immersivepets;
 
+import com.immersivepets.kit.core.Checks;
 import java.awt.BorderLayout;
 import java.awt.Color;
 import java.awt.Cursor;
@@ -127,6 +128,8 @@ class PetPanel extends PluginPanel
 	private final ConfigManager configManager;
 	private final JSlider sizeBar;
 	private final JLabel sizeValue;
+	/** Switches between the HD look and the original one. */
+	private final JLabel lookButton;
 	private final JLabel petValue = value();
 	private final JLabel moodValue = value();
 	private final JLabel celebratedValue = value();
@@ -170,6 +173,11 @@ class PetPanel extends PluginPanel
 		titles.add(label("Immersive Pets", Color.WHITE, true));
 		titles.add(label("Visual only. Only you can see it.", SUBTLE_COLOUR, false));
 		stack.add(titles);
+
+		lookButton = button("", null, "Switches between the HD look and the original one. Nothing else changes",
+			() -> configManager.setConfiguration(ImmersivePetsConfig.CONFIG_GROUP, "hdLook", !config.hdLook()));
+		showLook(config.hdLook());
+		stack.add(lookButton);
 
 		showPet(null, null);
 		stack.add(card("Your pet",
@@ -215,6 +223,34 @@ class PetPanel extends PluginPanel
 				() -> LinkBrowser.browse(ISSUES_LINK + "?labels=enhancement"))));
 
 		add(stack, BorderLayout.NORTH);
+	}
+
+	/**
+	 * WHAT: The words on the look button.
+	 * FUNCTION: With the HD look on it offers the original look, and the other way round.
+	 * WHY: They say what pressing it does.
+	 * PRE: None.
+	 * POST: Nothing changes.
+	 * RETURN: the words
+	 * THROWS: Nothing.
+	 */
+	static String lookText(boolean hd)
+	{
+		return hd ? "Use original look" : "Use HD look";
+	}
+
+	/**
+	 * WHAT: Makes the look button match the setting.
+	 * FUNCTION: setText() with the words from lookText().
+	 * WHY: The setting can also be changed in RuneLite's own settings.
+	 * PRE: Swing thread.
+	 * POST: The button says what pressing it does now.
+	 * RETURN: Nothing.
+	 * THROWS: Nothing.
+	 */
+	private void showLook(boolean hd)
+	{
+		lookButton.setText(lookText(hd));
 	}
 
 	/**
@@ -457,6 +493,7 @@ class PetPanel extends PluginPanel
 	 */
 	void refresh()
 	{
+		showLook(config.hdLook());
 		for (Map.Entry<String, Toggle> e : switches.entrySet())
 		{
 			e.getValue().setOn(readers.get(e.getKey()).test(config));

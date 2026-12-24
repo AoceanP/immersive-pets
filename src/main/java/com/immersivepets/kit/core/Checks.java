@@ -22,29 +22,28 @@
  * (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
  * SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
  */
-package com.immersivepets;
+package com.immersivepets.kit.core;
 
 /**
- * WHAT: Small argument checks shared by the whole plugin, each with a clear message.
+ * WHAT: Small argument checks for every Immersive plugin, each with a clear message.
  * FUNCTION: Every check works the same way:
- * 1. You pass in the value, any limits it needs, and a short name for the value ("amount", "strength", "hp").
+ * 1. You pass in the value, any limits it needs, and a short name for the value ("amount", "radius", "life").
  * 2. If the value is fine, you get the same value straight back, so a check fits inside an assignment:
- *    Spray spray = Checks.notNull(sprayFor(kind), "spray");
+ *    double life = Checks.above(seconds, 0, "life");
  * 3. If it isn't, it throws with a message that names the value, says what was expected, and shows what arrived,
- *    for example "hp must be at least 0, not -1".
- * The double checks also refuse NaN and infinity, which would otherwise slip through a plain "<" comparison and
- * quietly break the maths further down.
+ *    for example "count must be at least 1, not 0".
+ * The decimal checks (atLeast, above and notNegative) also refuse NaN and infinity, which would otherwise slip
+ * through a plain "<" comparison and quietly break the maths further down.
  * WHY: Troubleshooting. A visual plugin rarely crashes; it just shows the wrong thing, or nothing. A check at the
  * front door of a method turns "the effect silently vanished" into one debug log line that names the bad value.
- * The throw never reaches the player: game events and panel buttons run inside the plugin's safely() wrapper, and
- * drawing runs inside the overlay's guardedDraw(). Both catch it, log it at debug level and carry on. The
- * safely() doc explains how to read one of those log lines.
+ * The throw should never reach the player: each plugin runs game events inside a guard (such as safely()) and
+ * draws inside a guarded render(), and those catch it, log it at debug level and carry on.
  * PRE: Not applicable. Holds no state, so it's safe from any thread.
  * POST: Not applicable.
  * RETURN: Not applicable.
  * THROWS: Not applicable; see each method.
  */
-final class Checks
+public final class Checks
 {
 	/**
 	 * WHAT: A private constructor, so nobody makes a Checks object.
@@ -61,8 +60,8 @@ final class Checks
 
 	/**
 	 * WHAT: Makes sure a value isn't null.
-	 * FUNCTION: It hands value straight back, or throws if it's null. The message is only built when it fails, so
-	 * the check costs almost nothing on the normal path.
+	 * FUNCTION: It hands value straight back, or throws if it's null. The message is only joined together when the
+	 * check fails, as long as the caller passes a plain name rather than building one.
 	 * WHY: A null caught at the front door says exactly which argument was missing. Left alone, it would fail a few
 	 * lines later with a bare NullPointerException that doesn't say what was null.
 	 * PRE: name is a short name for the value, for the message.
@@ -70,7 +69,7 @@ final class Checks
 	 * RETURN: value, unchanged
 	 * THROWS: NullPointerException if value is null, with a message like "kind can't be null".
 	 */
-	static <T> T notNull(T value, String name)
+	public static <T> T notNull(T value, String name)
 	{
 		if (value == null)
 		{
@@ -82,13 +81,13 @@ final class Checks
 	/**
 	 * WHAT: Makes sure a whole number is at least a minimum.
 	 * FUNCTION: It hands value straight back if value >= min, and throws otherwise.
-	 * WHY: Counts and HP below their minimum are bugs. Reporting them is better than drawing nothing.
+	 * WHY: A count below its minimum is a bug. Reporting it is better than drawing nothing.
 	 * PRE: name is a short name for the value, for the message.
 	 * POST: Nothing changes.
 	 * RETURN: value, unchanged
-	 * THROWS: IllegalArgumentException if value is below min, e.g. "hp must be at least 0, not -1".
+	 * THROWS: IllegalArgumentException if value is below min, e.g. "count must be at least 1, not 0".
 	 */
-	static int atLeast(int value, int min, String name)
+	public static int atLeast(int value, int min, String name)
 	{
 		if (value < min)
 		{
@@ -98,17 +97,35 @@ final class Checks
 	}
 
 	/**
+	 * WHAT: Makes sure a decimal number is a real number: not NaN and not infinite.
+	 * FUNCTION: It hands value straight back if Double.isFinite() says so, and throws otherwise.
+	 * WHY: A spot in the world can be any number, but a NaN or infinite one would send every particle of an effect
+	 * off to nowhere, so the effects library refuses it where it comes in.
+	 * PRE: name is a short name for the value, for the message.
+	 * POST: Nothing changes.
+	 * RETURN: value, unchanged
+	 * THROWS: IllegalArgumentException if value is NaN or infinite.
+	 */
+	public static double finite(double value, String name)
+	{
+		if (!Double.isFinite(value))
+		{
+			throw new IllegalArgumentException(name + " must be a real number, not " + value);
+		}
+		return value;
+	}
+
+	/**
 	 * WHAT: Makes sure a decimal number is a real number and at least a minimum.
-	 * FUNCTION: It hands value straight back if it's finite and value >= min, and throws otherwise.
-	 * The test is written as !(value >= min) on purpose: any comparison with NaN is false, so this form refuses NaN
-	 * too, which "value < min" would let through.
+	 * FUNCTION: It hands value straight back if it's finite and value >= min, and throws otherwise. The test is
+	 * written as !(value >= min) on purpose: any comparison with NaN is false, so this form refuses NaN too.
 	 * WHY: Times and sizes come from maths, and NaN or infinity there would fling things off screen or freeze them.
 	 * PRE: name is a short name for the value, for the message.
 	 * POST: Nothing changes.
 	 * RETURN: value, unchanged
 	 * THROWS: IllegalArgumentException if value is NaN, infinite or below min.
 	 */
-	static double atLeast(double value, double min, String name)
+	public static double atLeast(double value, double min, String name)
 	{
 		if (!(value >= min) || Double.isInfinite(value))
 		{
@@ -119,16 +136,16 @@ final class Checks
 
 	/**
 	 * WHAT: Makes sure a decimal number is a real number and strictly above a floor.
-	 * FUNCTION: It hands value straight back if it's finite and value > floor, and throws otherwise. Like atLeast(),
-	 * the !(value > floor) form refuses NaN as well.
-	 * WHY: Some values must never be zero, such as a reaction's amount (0 would quietly draw nothing at all) or a
+	 * FUNCTION: It hands value straight back if it's finite and value > floor, and throws otherwise. Like the
+	 * decimal atLeast(), the !(value > floor) form refuses NaN as well.
+	 * WHY: Some values must never be zero, such as an effect size (0 would quietly draw nothing at all) or a
 	 * particle's life, which other numbers are divided by.
 	 * PRE: name is a short name for the value, for the message.
 	 * POST: Nothing changes.
 	 * RETURN: value, unchanged
 	 * THROWS: IllegalArgumentException if value is NaN, infinite, or not above floor.
 	 */
-	static double above(double value, double floor, String name)
+	public static double above(double value, double floor, String name)
 	{
 		if (!(value > floor) || Double.isInfinite(value))
 		{
@@ -138,20 +155,62 @@ final class Checks
 	}
 
 	/**
+	 * WHAT: Makes sure a decimal number is a real number and 0 or more.
+	 * FUNCTION: It hands value straight back if it's finite and value >= 0, and throws otherwise. The !(value >= 0)
+	 * form refuses NaN as well.
+	 * WHY: A delay can be 0 (at once) but never negative, since nothing can play before the moment it follows.
+	 * PRE: name is a short name for the value, for the message.
+	 * POST: Nothing changes.
+	 * RETURN: value, unchanged
+	 * THROWS: IllegalArgumentException if value is NaN, infinite or negative, for example
+	 * "delay must be 0 or more, not -1.0".
+	 */
+	public static double notNegative(double value, String name)
+	{
+		if (!(value >= 0) || Double.isInfinite(value))
+		{
+			throw new IllegalArgumentException(name + " must be 0 or more, not " + value);
+		}
+		return value;
+	}
+
+	/**
 	 * WHAT: Makes sure a whole number is inside a range, both ends included.
 	 * FUNCTION: It hands value straight back if min <= value <= max, and throws otherwise.
 	 * WHY: Percentages only make sense from 0 to 100. One outside that range is a bug that would otherwise show up
-	 * as a pet that worries all the time, or never.
+	 * as an effect that plays all the time, or never.
 	 * PRE: min is at most max. name is a short name for the value, for the message.
 	 * POST: Nothing changes.
 	 * RETURN: value, unchanged
 	 * THROWS: IllegalArgumentException if value is outside min..max, e.g. "percent must be 0 to 100, not 120".
 	 */
-	static int inRange(int value, int min, int max, String name)
+	public static int inRange(int value, int min, int max, String name)
 	{
 		if (value < min || value > max)
 		{
 			throw new IllegalArgumentException(name + " must be " + min + " to " + max + ", not " + value);
+		}
+		return value;
+	}
+
+	/**
+	 * WHAT: Checks a decimal is a real number from min to max, inclusive.
+	 * FUNCTION: It hands value straight back if min <= value <= max, and throws otherwise. NaN fails every
+	 * comparison, so it's refused too.
+	 * WHY: Shares such as how much speed a landing keeps only make sense from 0 to 1; one outside that range would
+	 * fling particles faster on every bounce.
+	 * PRE: min is at most max. name is a short name for the value, for the message.
+	 * POST: Nothing changes.
+	 * RETURN: value, unchanged
+	 * THROWS: IllegalArgumentException if value is NaN or outside min..max, e.g. "skidKeep must be a number from 0.0
+	 * to 1.0, not 1.5".
+	 */
+	public static double inRange(double value, double min, double max, String name)
+	{
+		if (!(value >= min && value <= max))
+		{
+			throw new IllegalArgumentException(name + " must be a number from " + min + " to " + max + ", not "
+				+ value);
 		}
 		return value;
 	}

@@ -24,16 +24,19 @@
  */
 package com.immersivepets;
 
+import com.immersivepets.kit.core.Checks;
 import java.util.Locale;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import net.runelite.api.gameval.ItemID;
 
 /**
  * WHAT: The plugin's decisions, with no game client involved: which chat lines mean something happened, how big a
  * drop is, what counts as a level up or a boss, and when your pet should start or stop worrying.
  * FUNCTION: Every method takes plain values (a chat line with its colour tags already removed, a coin value, HP
  * numbers) and returns an answer:
- * - questName(), collectionLogItem(), clueCount(), killCount(), isPersonalBest() and isNewPet() read chat lines;
+ * - questName(), collectionLogItem(), clueCount(), clueCasket(), killCount(), isPersonalBest() and isNewPet() read
+ *   chat lines;
  * - lootTier() turns a drop's value into NONE, GOOD, GREAT or HUGE;
  * - levelUp() says whether a skill change is a level up, and whether it's a 99;
  * - isBoss() says whether the NPC you're fighting counts as a boss;
@@ -62,12 +65,16 @@ final class Pets
 	/** "New item added to your collection log: Abyssal whip". */
 	private static final String COLLECTION_LOG = "new item added to your collection log:";
 	/** "You have completed 12 hard Treasure Trails." */
-	private static final Pattern CLUE = Pattern.compile("^You have completed ([0-9][0-9,]*) .+? Treasure Trails?\\.");
-	/** "Your Zulrah kill count is: 120." and the other count lines (completion, harvest, lap, subdued). */
-	private static final Pattern KILL_COUNT = Pattern.compile("^Your (?:completion count for |subdued |completed )?"
-		+ "(.+?) (?:kill |harvest |lap |completion |success )?count is: ([0-9][0-9,]*)");
-	/** In KILL_COUNT, group 1 is the boss's name and this group is the count. */
-	private static final int KILL_COUNT_GROUP = 2;
+	private static final Pattern CLUE_LINE =
+		Pattern.compile("^You have completed ([0-9][0-9,]*) (.+?) Treasure Trails?\\.");
+	/** Which part of CLUE_LINE is the tier. */
+	private static final int CLUE_TIER_GROUP = 2;
+	/**
+	 * "Your Zulrah kill count is: 120." and the other count lines: completion, harvest, lap and subdued ones, and
+	 * "Your completion count for ... is: 5".
+	 */
+	private static final Pattern KILL_COUNT = Pattern.compile(
+		"^Your (?:completion count for .+?|.+? count) is: ([0-9][0-9,]*)");
 	/** Counts are written in base 10. */
 	private static final int DECIMAL = 10;
 	/** Boss and raid times say this when you beat your best. */
@@ -223,7 +230,7 @@ final class Pets
 
 	/**
 	 * WHAT: How many Treasure Trails of that tier you've finished, from the line the game shows after one, or -1.
-	 * FUNCTION: It matches CLUE ("You have completed 12 hard Treasure Trails.") and reads the number, without commas.
+	 * FUNCTION: It matches CLUE_LINE ("You have completed 12 hard Treasure Trails.") and reads the number.
 	 * WHY: Finishing a clue gets a celebration, and the pop shows the count.
 	 * PRE: message has its colour tags removed.
 	 * POST: Nothing changes.
@@ -232,8 +239,39 @@ final class Pets
 	 */
 	static int clueCount(String message)
 	{
-		Matcher m = CLUE.matcher(Checks.notNull(message, "message"));
+		Matcher m = CLUE_LINE.matcher(Checks.notNull(message, "message"));
 		return m.find() ? number(m.group(1)) : -1;
+	}
+
+	/**
+	 * WHAT: The reward casket of the clue you just finished, from the same line as clueCount().
+	 * FUNCTION: It matches CLUE_LINE, reads the tier ("hard") and gives that tier's casket.
+	 * WHY: Your pet's celebration shows the casket you really got.
+	 * PRE: message has its colour tags removed.
+	 * POST: Nothing changes.
+	 * RETURN: the casket's item id, or 0 if the line isn't a clue count or the tier is new
+	 * THROWS: NullPointerException if message is null.
+	 */
+	static int clueCasket(String message)
+	{
+		Matcher m = CLUE_LINE.matcher(Checks.notNull(message, "message"));
+		switch (m.find() ? m.group(CLUE_TIER_GROUP).toLowerCase(Locale.ROOT) : "")
+		{
+			case "beginner":
+				return ItemID.TRAIL_REWARD_CASKET_BEGINNER;
+			case "easy":
+				return ItemID.TRAIL_REWARD_CASKET_EASY;
+			case "medium":
+				return ItemID.TRAIL_REWARD_CASKET_MEDIUM;
+			case "hard":
+				return ItemID.TRAIL_REWARD_CASKET_HARD;
+			case "elite":
+				return ItemID.TRAIL_REWARD_CASKET_ELITE;
+			case "master":
+				return ItemID.TRAIL_REWARD_CASKET_MASTER;
+			default:
+				return 0;
+		}
 	}
 
 	/**
@@ -248,7 +286,7 @@ final class Pets
 	static int killCount(String message)
 	{
 		Matcher m = KILL_COUNT.matcher(Checks.notNull(message, "message"));
-		return m.find() ? number(m.group(KILL_COUNT_GROUP)) : -1;
+		return m.find() ? number(m.group(1)) : -1;
 	}
 
 	/**

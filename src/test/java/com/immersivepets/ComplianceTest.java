@@ -85,7 +85,7 @@ public class ComplianceTest
 
 	/**
 	 * WHAT: Every Java file in the plugin's code.
-	 * FUNCTION: Lists SOURCES and keeps the .java files.
+	 * FUNCTION: Walks SOURCES and the folders in it, and keeps the .java files.
 	 * WHY: assertNone() checks them all, so a new file can't slip past.
 	 * PRE: None.
 	 * POST: Nothing changes.
@@ -94,7 +94,7 @@ public class ComplianceTest
 	 */
 	private static List<Path> sources() throws IOException
 	{
-		try (Stream<Path> s = Files.list(SOURCES))
+		try (Stream<Path> s = Files.walk(SOURCES))
 		{
 			return s.filter(p -> p.toString().endsWith(".java")).collect(Collectors.toList());
 		}
@@ -298,6 +298,7 @@ public class ComplianceTest
 		assertTrue("Overlay removed", body.contains("overlayManager.remove(overlay)"));
 		assertTrue("Sidebar button removed", body.contains("clientToolbar.removeNavigation(navButton)"));
 		assertTrue("Effects cleared", body.contains("overlay.clear()"));
+		assertTrue("Game models put away", body.contains("overlay.getShow().shutDown()"));
 	}
 
 	/**

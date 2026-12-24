@@ -84,7 +84,20 @@ public class PetsTest
 		assertEquals(1234, Pets.clueCount("You have completed 1,234 hard Treasure Trails."));
 		assertEquals(1, Pets.clueCount("You have completed 1 master Treasure Trail."));
 		assertEquals(-1, Pets.clueCount("You have a clue scroll."));
+		assertEquals(23245, Pets.clueCasket("You have completed 1 beginner Treasure Trail."));
+		assertEquals(20546, Pets.clueCasket("You have completed 2 easy Treasure Trails."));
+		assertEquals(20545, Pets.clueCasket("You have completed 3 medium Treasure Trails."));
+		assertEquals(20544, Pets.clueCasket("You have completed 1,234 hard Treasure Trails."));
+		assertEquals(20543, Pets.clueCasket("You have completed 5 elite Treasure Trails."));
+		assertEquals(19836, Pets.clueCasket("You have completed 6 master Treasure Trails."));
+		assertEquals("A tier it doesn't know has no casket", 0,
+			Pets.clueCasket("You have completed 7 golden Treasure Trails."));
+		assertEquals(0, Pets.clueCasket("You have a clue scroll."));
 		assertEquals(120, Pets.killCount("Your Zulrah kill count is: 120."));
+		assertEquals(5, Pets.killCount("Your completion count for Fight Caves is: 5."));
+		assertEquals(31, Pets.killCount("Your subdued Wintertodt count is: 31."));
+		assertEquals(1042, Pets.killCount("Your completed Chambers of Xeric count is: 1,042."));
+		assertEquals("Not a count", -1, Pets.killCount("Your reward is: 500 coins"));
 		assertEquals(57, Pets.killCount("Your completed Chambers of Xeric count is: 57."));
 		assertEquals(-1, Pets.killCount("You have killed 12 goblins."));
 		assertEquals("A count that's only a comma isn't a count", -1, Pets.killCount("Your Zulrah kill count is: ,"));

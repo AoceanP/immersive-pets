@@ -24,6 +24,8 @@
  */
 package com.immersivepets;
 
+import com.immersivepets.kit.core.Checks;
+import com.immersivepets.kit.core.Motion;
 import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.Iterator;

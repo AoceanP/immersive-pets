@@ -38,7 +38,7 @@ import net.runelite.client.config.Units;
  * - Reactions: one switch for each thing your pet reacts to;
  * - Drops: how much a drop has to be worth for each size of gasp;
  * - Timing: when your pet worries, falls asleep, and what counts as a boss;
- * - Look: how big the effects are, and whether words pop up.
+ * - Look: how big the effects are, whether words pop up, and which look they have.
  * WHY: Everyone likes a different amount of fuss, so every reaction can be turned off on its own.
  * PRE: Not applicable.
  * POST: Not applicable.
@@ -435,6 +435,28 @@ public interface ImmersivePetsConfig extends Config
 		position = 1
 	)
 	default boolean words()
+	{
+		return true;
+	}
+
+	/**
+	 * WHAT: The "HD look" setting.
+	 * FUNCTION: On, every reaction is its own little show made with the game's own models. Off brings back the
+	 * original look. It's also the button at the top of the panel.
+	 * WHY: Some people like it how it was.
+	 * PRE: None.
+	 * POST: Nothing changes.
+	 * RETURN: true when on
+	 * THROWS: Nothing.
+	 */
+	@ConfigItem(
+		keyName = "hdLook",
+		name = "HD look",
+		description = "A little show for every reaction, with the game's own models. Off brings back the original look",
+		section = lookSection,
+		position = 3
+	)
+	default boolean hdLook()
 	{
 		return true;
 	}
